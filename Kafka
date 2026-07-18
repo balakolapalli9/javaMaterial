@@ -253,4 +253,1117 @@ public class OrderEventProducer {
         orderProducer.closeSystem();
     }
 }
-```
+
+2nd set:
+=========
+
+
+
+Kafka Scenario-Based Interview Questions & Answers
+1. Producer is not sending messages to Kafka Topic. How do you troubleshoot?
+Answer
+I troubleshoot layer by layer.
+Step 1: Verify Kafka Broker Connectivity
+Check:
+spring.kafka.bootstrap-servers
+Verify broker is reachable.
+telnet broker:9092
+or
+nc -vz broker 9092
+
+Step 2: Verify Topic Exists
+kafka-topics.sh --list
+Ensure topic name is correct.
+
+Step 3: Verify Producer Logs
+Enable
+logging.level.org.apache.kafka=DEBUG
+Check for
+TimeoutException
+SerializationException
+AuthorizationException
+
+Step 4: Verify Serializer
+Example
+key.serializer=StringSerializer
+
+value.serializer=JsonSerializer
+Wrong serializer is a common issue.
+
+Step 5: Check Producer Configurations
+acks
+
+retries
+
+linger.ms
+
+batch.size
+
+compression.type
+
+Step 6: Check ACL Permissions
+Sometimes producer has no WRITE permission.
+
+Step 7: Verify Consumer
+Sometimes producer is working.
+Consumer is reading another topic.
+Always verify using
+kafka-console-consumer
+
+Interview Tip
+Always start troubleshooting from
+Network
+↓
+Broker
+↓
+Topic
+↓
+Producer
+↓
+Consumer
+
+2. Consumer receives messages but Database is not updating.
+Possible Causes
+Consumer isn't actually processing
+Check
+@KafkaListener
+is registered.
+
+Database Connection Failure
+Verify
+Datasource
+Credentials
+Connection Pool
+
+Transaction Rollback
+Maybe
+@Transactional
+rolled back due to exception.
+
+Exception Swallowed
+Avoid
+try{
+
+}catch(Exception e){
+
+}
+without logging.
+
+Offset committed too early
+Never commit offset before database commit.
+Instead
+Database Save
+
+↓
+
+Commit Offset
+
+Deadlock
+Database locks may block inserts.
+
+Logging
+Always log
+Received message
+
+Database Save Started
+
+Database Save Completed
+
+Offset Committed
+
+3. Need delay between processing messages
+Bad Solution
+Thread.sleep()
+Why?
+Blocks Kafka consumer thread.
+Reduces throughput.
+
+Better Solutions
+Option 1
+Pause Consumer
+consumer.pause()
+
+consumer.resume()
+
+Option 2
+Retry Topics
+Spring Kafka
+@RetryableTopic
+
+Option 3
+Delayed Queue
+Publish to another topic.
+Consume later.
+
+Option 4
+Scheduler
+Store event
+Process later
+
+Interviewers prefer NOT using Thread.sleep().
+
+4. Multiple Consumers. How to achieve Exactly Once Processing?
+This is a favorite interview question.
+Kafka by default provides
+At Least Once Delivery
+NOT Exactly Once.
+
+Exactly Once requires
+Producer Idempotence
+enable.idempotence=true
+
+Transactions
+transactional.id
+
+Consumer
+Manual Offset Commit
+AckMode.MANUAL
+
+Database
+Transactional save
+
+Offset committed only AFTER
+Database Commit
+
+Flow
+Read Message
+
+↓
+
+Process
+
+↓
+
+Save DB
+
+↓
+
+Commit Transaction
+
+↓
+
+Commit Offset
+
+5. Send messages dynamically to multiple topics
+Use
+KafkaTemplate
+Example
+String topic;
+
+if(order.isPriority())
+
+topic="priority-orders";
+
+else
+
+topic="normal-orders";
+
+kafkaTemplate.send(topic, order);
+
+Real Example
+Payment
+↓
+Payment Success Topic
+Payment Failure Topic
+Fraud Topic
+Notification Topic
+
+6. Consumer can't keep up with millions of messages
+Solutions
+Increase Topic Partitions
+Increase Consumer Instances
+Enable Concurrency
+@KafkaListener(concurrency="5")
+Batch Processing
+Increase
+max.poll.records
+Tune
+fetch.min.bytes
+
+fetch.max.wait.ms
+Avoid expensive database calls.
+Use Async processing.
+
+Interview Answer
+Scaling Kafka Consumers =
+Partitions
+
+
+Consumer Group
+
+
+Concurrency
+
+
+Batch Processing
+
+7. Ensure no messages are lost if Kafka Broker crashes
+Producer
+acks=all
+Replication Factor
+3
+Producer Retries
+retries=Integer.MAX_VALUE
+Enable Idempotence
+enable.idempotence=true
+Consumer
+enable.auto.commit=false
+Commit offset only after successful processing.
+
+8. How do you secure Kafka?
+Transport Security
+SSL/TLS
+Authentication
+SASL
+Authorization
+ACL
+Sensitive Payload
+AES Encryption
+Secrets
+Never hardcode passwords.
+Store in Vault.
+
+9. Consumer performance is poor. How do you optimize?
+Increase partitions
+Increase concurrency
+Enable batch listener
+Reduce database calls
+Bulk inserts
+Async processing
+Compression
+Proper fetch configurations
+Tune JVM
+Avoid blocking APIs
+
+10. How do you maintain message ordering?
+Kafka guarantees ordering
+ONLY inside one partition.
+Use same key
+Example
+CustomerId
+
+OrderId
+
+AccountId
+Messages having same key always go to same partition.
+Example
+Order 101
+
+↓
+
+Partition 2
+
+↓
+
+Created
+
+↓
+
+Packed
+
+↓
+
+Shipped
+
+↓
+
+Delivered
+Ordering maintained.
+
+This is one of the most frequently asked Kafka interview questions. A senior-level answer should explain how acknowledgments (acks) affect durability, reliability, and performance.
+
+Kafka acks (Acknowledgments) Explained
+The acks property determines when the Kafka broker sends an acknowledgment (ACK) back to the producer after receiving a message.
+The producer waits for this acknowledgment before considering the send operation successful.
+Producer
+    |
+    | Send Message
+    v
+Leader Broker
+    |
+    | Replicate to Followers
+    v
+Followers
+The value of acks decides how much confirmation is required before the producer receives success.
+
+1. acks = 0
+Producer
+   |
+   | Send Message
+   |
+   |---------------------------->
+   |
+Producer DOES NOT WAIT
+How it works
+Producer sends the message.
+It does not wait for any acknowledgment from the broker.
+As soon as the message is sent over the network, the producer assumes success.
+Advantages
+Fastest performance
+Lowest latency
+Disadvantages
+If:
+broker is down,
+network fails,
+broker crashes,
+the message may be lost permanently, and the producer will never know.
+Use Case
+Metrics
+Monitoring logs
+Analytics
+Data where occasional loss is acceptable
+
+2. acks = 1
+Producer
+      |
+      | Send
+      v
+Leader Broker
+      |
+ACK <--
+      |
+Replicate later
+      |
+Follower
+How it works
+The producer waits until the leader partition writes the message to its local log.
+Once the leader stores the message, it immediately sends an ACK to the producer.
+Replication to follower brokers happens afterward.
+Advantages
+Faster than acks=all
+Good balance between performance and reliability
+Risk
+Suppose:
+Leader receives message
+
+↓
+
+Leader sends ACK
+
+↓
+
+Leader crashes
+
+↓
+
+Followers never received message
+The message is lost because it existed only on the failed leader.
+Use Case
+Most business applications
+Moderate durability requirements
+
+3. acks = all (or -1)
+This provides the highest durability.
+Producer
+      |
+      | Send
+      v
+Leader Broker
+      |
+Replicate
+      |
+Follower 1
+Follower 2
+      |
+All replicas confirm
+      |
+Leader sends ACK
+      |
+Producer Success
+How it works
+The producer waits until:
+the leader writes the message, and
+all required in-sync replicas (ISRs) have successfully replicated it.
+Only then does the leader acknowledge the producer.
+Advantages
+Highest durability
+Lowest chance of message loss
+Disadvantages
+Higher latency
+Slightly lower throughput
+
+Example with 3 Brokers
+Assume:
+Replication Factor = 3
+
+Broker A (Leader)
+
+Broker B (Follower)
+
+Broker C (Follower)
+Producer sends:
+Order Created
+With acks=1
+Producer
+
+↓
+
+Leader writes
+
+↓
+
+ACK sent
+
+↓
+
+Followers receive later
+If Broker A crashes before replication:
+Message Lost
+
+With acks=all
+Producer
+
+↓
+
+Leader writes
+
+↓
+
+Follower B writes
+
+↓
+
+Follower C writes
+
+↓
+
+ACK sent
+Even if the leader crashes immediately after the ACK, another replica already has the message.
+
+Relationship with Replication Factor
+Suppose:
+Replication Factor = 1
+Even with:
+acks=all
+there is only one copy of the message.
+If that broker crashes before recovery:
+Message Lost
+So acks=all alone is not enough. It works best with a replication factor of at least 3.
+
+Best Production Configuration
+acks=all
+enable.idempotence=true
+retries=Integer.MAX_VALUE
+min.insync.replicas=2
+replication.factor=3
+Why?
+acks=all ensures required replicas acknowledge the write.
+enable.idempotence=true prevents duplicate messages during retries.
+retries handles transient failures automatically.
+min.insync.replicas=2 requires at least two replicas to acknowledge writes.
+replication.factor=3 provides redundancy across brokers.
+This is another very common Kafka interview question. For senior interviews, you should explain what a consumer group is, why it exists, how Kafka distributes partitions, and what happens during failures.
+
+What is a Consumer Group?
+A Consumer Group is a collection of one or more consumers that work together to consume messages from a Kafka topic.
+All consumers in the same group share the work of processing messages.
+For example:
+Topic: Orders (4 Partitions)
+
+Partition-0
+Partition-1
+Partition-2
+Partition-3
+
+Consumer Group: order-service
+            Orders Topic
+      -------------------------
+      P0   P1   P2   P3
+      -------------------------
+
+           Consumer Group
+         -------------------
+         Consumer A
+         Consumer B
+         -------------------
+Kafka automatically distributes partitions among the consumers.
+Example:
+Consumer A
+
+P0
+P2
+
+Consumer B
+
+P1
+P3
+Each message is processed by only one consumer in that group.
+
+Why is a Consumer Group Required?
+Without consumer groups:
+Suppose you have 5 million messages.
+One consumer has to process all of them.
+Producer
+
+↓
+
+Kafka Topic
+
+↓
+
+Consumer
+This becomes slow and creates a bottleneck.
+With a consumer group:
+Producer
+
+↓
+
+Kafka Topic
+
+↓
+
+Consumer 1
+
+Consumer 2
+
+Consumer 3
+The work is divided, so messages are processed much faster.
+
+Main Benefits
+1. Load Balancing
+Kafka distributes partitions automatically.
+Example:
+6 Partitions
+
+3 Consumers
+
+Consumer 1
+
+P0
+P3
+
+Consumer 2
+
+P1
+P4
+
+Consumer 3
+
+P2
+P5
+Each consumer processes different partitions.
+
+2. Scalability
+Suppose traffic increases.
+Instead of changing code,
+just add another consumer instance.
+Kafka redistributes the partitions automatically.
+
+3. Fault Tolerance
+Suppose Consumer 2 crashes.
+Before crash:
+Consumer1 → P0 P3
+
+Consumer2 → P1 P4
+
+Consumer3 → P2 P5
+After crash:
+Consumer1 → P0 P1 P3
+
+Consumer3 → P2 P4 P5
+Kafka automatically reassigns the partitions.
+This process is called Rebalancing.
+No messages are lost (assuming offsets are managed correctly).
+
+What is group.id?
+Every consumer has
+group.id=order-service
+Consumers with the same group.id belong to the same consumer group.
+Example
+Consumer A
+group.id=payment-service
+Consumer B
+group.id=payment-service
+They share the workload.
+
+Different Consumer Groups
+Suppose:
+Topic
+
+Orders
+Three applications need the same data.
+Billing Service
+Email Service
+Analytics Service
+Each has a different group.
+Orders Topic
+
+↓
+
+Group Billing
+
+↓
+
+Consumer A
+
+----------------
+
+Orders Topic
+
+↓
+
+Group Email
+
+↓
+
+Consumer B
+
+----------------
+
+Orders Topic
+
+↓
+
+Group Analytics
+
+↓
+
+Consumer C
+Each group receives every message independently.
+Within each group, each message is processed only once.
+
+Important Rule
+Inside one consumer group:
+One partition is assigned to only one consumer.
+So if you have:
+Topic
+
+4 Partitions
+
+5 Consumers
+Assignment looks like:
+Consumer1 → P0
+
+Consumer2 → P1
+
+Consumer3 → P2
+
+Consumer4 → P3
+
+Consumer5 → Idle
+Consumer 5 gets no work because there are only four partitions.
+The maximum parallelism in a consumer group equals the number of partitions.
+
+Interview Question
+Can two consumers read the same partition?
+Answer
+In the same consumer group: No.
+Only one consumer can read a partition at a time to prevent duplicate processing.
+In different consumer groups: Yes.
+Each group maintains its own offsets, so multiple groups can independently consume the same partition.
+Example:
+Orders Topic
+
+Partition 0
+
+↓
+
+Billing Group → Consumer A
+
+↓
+
+Notification Group → Consumer B
+
+↓
+
+Audit Group → Consumer C
+All three receive the same messages because they belong to different groups.
+
+Real-World Example
+Imagine an e-commerce application.
+A customer places an order.
+The producer sends the order event to the orders topic.
+Three microservices need that event:
+Inventory Service (updates stock) → group.id=inventory-service
+Payment Service (processes payment) → group.id=payment-service
+Notification Service (sends email/SMS) → group.id=notification-service
+Each service gets every order event because each belongs to a different consumer group.
+If the Inventory Service needs more throughput, you can run three instances with the same group.id=inventory-service. Kafka will split that group's partitions across those instances, allowing parallel processing while ensuring each inventory-related message is processed only once within that group.
+
+30-Second Interview Answer
+"A consumer group is a set of consumers with the same group.id that work together to process messages from a Kafka topic. Kafka assigns each partition to only one consumer within the group, enabling load balancing and parallel processing without duplicate consumption. Consumer groups provide scalability by allowing us to add more consumer instances, and they provide fault tolerance because Kafka automatically rebalances partitions if a consumer joins or leaves. Different consumer groups can independently consume the same topic, making it possible for multiple applications to react to the same events."
+Can you give interview answer for all these questions wow that I can explain it well
+Absolutely. For a 16+ years Senior Java/Spring Boot/Kafka interview, you should answer in a structured way like an architect, not just give definitions. A good format is:
+Start with the concept
+Explain how it works internally
+Give a real-world example
+Mention production best practices
+Below are interview-ready answers for the Kafka questions we've discussed.
+
+1. What is Kafka?
+Interview Answer
+"Apache Kafka is a distributed event streaming platform used for building real-time, high-throughput, fault-tolerant applications. It follows a publish-subscribe model where producers publish messages to topics and consumers read those messages. Kafka stores messages durably on disk and replicates them across brokers for fault tolerance. We commonly use Kafka in microservices to enable asynchronous communication, event-driven architecture, log aggregation, real-time analytics, and system integration."
+Example:
+"In my previous project, when a customer placed an order, the Order Service published an event to Kafka. Inventory, Payment, Notification, and Analytics services consumed the same event independently without directly calling each other."
+
+2. What is a Topic?
+Interview Answer
+"A topic is a logical category where Kafka stores messages. Producers write messages to a topic, and consumers subscribe to it. Internally, each topic is divided into partitions for scalability and parallel processing."
+Example
+orders
+payments
+notifications
+customer-events
+
+3. What is a Partition?
+Interview Answer
+"A partition is a physical subdivision of a Kafka topic. Each partition stores messages in append-only order and has its own offset sequence. Kafka uses partitions to achieve horizontal scalability and parallel consumption."
+Example
+Orders Topic
+
+Partition 0
+Partition 1
+Partition 2
+"If I have three partitions, three consumers in the same consumer group can process messages in parallel."
+
+4. Why are Partitions Required?
+Interview Answer
+"Without partitions, all messages would be processed sequentially by a single consumer, limiting throughput. Partitions allow Kafka to distribute work across multiple consumers, increasing performance and scalability."
+
+5. What is an Offset?
+Interview Answer
+"Every message inside a partition has a unique sequential number called an offset. Kafka uses offsets to track which messages have already been processed by each consumer group."
+Example
+Partition 0
+
+Offset 0
+Offset 1
+Offset 2
+Offset 3
+
+6. What is a Consumer Group?
+Interview Answer
+"A consumer group is a collection of consumers sharing the same group ID. Kafka distributes partitions among consumers in the group so that each partition is consumed by only one consumer in that group. This provides load balancing, scalability, and fault tolerance."
+
+7. Why is Consumer Group Required?
+Interview Answer
+"Consumer groups enable parallel processing without duplicate consumption. If there are six partitions and three consumers, Kafka assigns two partitions to each consumer. If one consumer fails, Kafka automatically rebalances and assigns its partitions to the remaining consumers."
+
+8. What happens if one Consumer crashes?
+Interview Answer
+"Kafka detects the failure using heartbeats. A rebalance is triggered, and the failed consumer's partitions are reassigned to the remaining consumers. Because Kafka stores offsets, processing can continue from the last committed offset."
+
+9. What is Rebalancing?
+Interview Answer
+"Rebalancing is the process of redistributing partitions among consumers in a group whenever a consumer joins, leaves, or crashes. During rebalancing, consumption is briefly paused while Kafka calculates new assignments."
+
+10. Explain Producer Acknowledgments (acks)
+Interview Answer
+"The acks configuration determines when the producer considers a message successfully written."
+acks=0
+Producer doesn't wait
+Fastest
+Messages can be lost
+acks=1
+Waits only for the leader broker
+Good performance
+Risk if leader crashes before replication
+acks=all
+Waits for all in-sync replicas
+Highest durability
+Recommended for production
+
+11. What is Replication Factor?
+Interview Answer
+"Replication factor determines how many copies of each partition Kafka maintains across brokers. For example, a replication factor of three means one leader and two follower replicas. If the leader fails, one follower is promoted to leader."
+
+12. Explain Leader and Follower
+Interview Answer
+"Each partition has one leader and zero or more followers. Producers and consumers communicate only with the leader. Followers continuously replicate data from the leader. If the leader fails, Kafka elects a follower as the new leader."
+
+13. What is ISR (In-Sync Replica)?
+Interview Answer
+"ISR stands for In-Sync Replica. These are follower replicas that are fully caught up with the leader. When acks=all is used, Kafka waits for acknowledgments from the required in-sync replicas before confirming the write."
+
+14. What is Idempotent Producer?
+Interview Answer
+"An idempotent producer prevents duplicate messages caused by retries. If a network issue occurs after a message is written but before the acknowledgment reaches the producer, Kafka ensures the retried message is not stored twice."
+enable.idempotence=true
+
+15. What is Exactly Once Processing?
+Interview Answer
+"Kafka provides at-least-once delivery by default. To achieve exactly-once processing, we use an idempotent producer, Kafka transactions, manual offset commits, and transactional database operations. Offsets are committed only after successful business processing."
+
+16. Difference between At Most Once, At Least Once, and Exactly Once
+Interview Answer
+At Most Once
+Message may be lost
+Never duplicated
+At Least Once
+Message is never lost
+May be processed more than once
+Exactly Once
+No loss
+No duplicates
+Most reliable but more complex
+
+17. What is Consumer Lag?
+Interview Answer
+"Consumer lag is the difference between the latest offset in a partition and the last committed offset of a consumer group. A large lag indicates that consumers are unable to keep up with incoming messages."
+
+18. How do you improve Kafka Consumer Performance?
+Interview Answer
+"I first increase topic partitions to enable more parallelism. Then I scale the number of consumer instances within the consumer group. I also configure listener concurrency, process records in batches, avoid blocking operations, reduce database round-trips with bulk operations, use asynchronous processing where appropriate, and tune consumer properties like max.poll.records."
+
+19. What happens if Producer sends duplicate messages?
+Interview Answer
+"Duplicates can occur due to retries after transient failures. In production, I enable idempotence on the producer and also design consumers to be idempotent, for example by using a unique business key or transaction ID to detect and ignore duplicate events."
+
+20. How do you troubleshoot when messages are not reaching the consumer?
+Interview Answer
+"I troubleshoot systematically:
+Verify broker connectivity.
+Check the topic exists.
+Confirm producer successfully published the message.
+Verify the consumer is subscribed to the correct topic.
+Check the group.id.
+Verify offset position (earliest vs latest).
+Review application logs for serialization, authorization, or network errors.
+Check consumer lag and partition assignments."
+
+Senior Interview Tip
+For 16+ years experience, interviewers expect you to explain the "why", not just the "what."
+For example, instead of saying:
+"Consumer groups improve performance."
+Say:
+"Consumer groups enable horizontal scaling by distributing partitions among multiple consumer instances. This allows parallel processing while ensuring that each partition is processed by only one consumer within the group, preventing duplicate processing. If a consumer fails, Kafka automatically rebalances the partitions, providing fault tolerance with minimal manual intervention."
+This kind of explanation demonstrates architectural understanding rather than memorized definitions and is much stronger in senior-level interviews.
+So what’s the best configuration settings for production at producer and consumer side
+This is an excellent Senior Kafka interview question. Interviewers often ask:
+"What Kafka producer and consumer configurations do you use in production, and why?"
+Don't just list properties—explain the reasoning behind each one.
+
+Production Kafka Producer Configuration
+spring.kafka.producer.bootstrap-servers=kafka1:9092,kafka2:9092,kafka3:9092
+
+spring.kafka.producer.acks=all
+
+spring.kafka.producer.enable-idempotence=true
+
+spring.kafka.producer.retries=2147483647
+
+spring.kafka.producer.max-in-flight-requests-per-connection=5
+
+spring.kafka.producer.compression-type=snappy
+
+spring.kafka.producer.batch-size=32768
+
+spring.kafka.producer.linger-ms=10
+
+spring.kafka.producer.buffer-memory=67108864
+
+spring.kafka.producer.key-serializer=org.apache.kafka.common.serialization.StringSerializer
+
+spring.kafka.producer.value-serializer=org.springframework.kafka.support.serializer.JsonSerializer
+
+Why each property?
+1. acks=all ⭐⭐⭐
+acks=all
+Waits until all In-Sync Replicas (ISR) acknowledge.
+✔ Highest durability
+
+2. enable.idempotence=true ⭐⭐⭐
+enable.idempotence=true
+Prevents duplicate messages during retries.
+
+3. retries
+retries=Integer.MAX_VALUE
+Retries automatically during temporary failures.
+
+4. compression.type
+compression.type=snappy
+Benefits:
+Smaller network traffic
+Better throughput
+Faster replication
+Common choices:
+snappy (most common)
+lz4
+zstd
+
+5. batch.size
+batch.size=32768
+Producer batches multiple records before sending.
+Benefits:
+Better throughput
+Fewer network calls
+
+6. linger.ms
+linger.ms=10
+Waits briefly before sending.
+Instead of
+1 message
+1 network call
+it becomes
+100 messages
+1 network call
+
+7. buffer.memory
+Increase producer buffer for heavy traffic.
+
+Producer Interview Answer
+"In production, I typically use acks=all, enable idempotence, configure unlimited retries, use Snappy compression, and tune batch.size and linger.ms to improve throughput while maintaining durability."
+
+Production Consumer Configuration
+spring.kafka.consumer.bootstrap-servers=kafka1:9092
+
+spring.kafka.consumer.group-id=order-service
+
+spring.kafka.consumer.enable-auto-commit=false
+
+spring.kafka.consumer.auto-offset-reset=earliest
+
+spring.kafka.consumer.max-poll-records=500
+
+spring.kafka.consumer.fetch-min-bytes=10240
+
+spring.kafka.consumer.fetch-max-wait-ms=500
+
+spring.kafka.consumer.max-poll-interval-ms=300000
+
+spring.kafka.consumer.session-timeout-ms=10000
+
+spring.kafka.consumer.heartbeat-interval-ms=3000
+
+spring.kafka.listener.ack-mode=MANUAL
+
+spring.kafka.listener.concurrency=5
+
+Why these?
+1. enable.auto.commit=false ⭐⭐⭐
+Never let Kafka commit offsets automatically.
+Instead:
+Read Message
+
+↓
+
+Business Logic
+
+↓
+
+Database Commit
+
+↓
+
+Manual Offset Commit
+This avoids acknowledging work before it has completed successfully.
+
+2. ack-mode=MANUAL ⭐⭐⭐
+Use manual acknowledgments.
+Example
+ack.acknowledge();
+Only acknowledge after successful processing.
+
+3. concurrency
+concurrency=5
+Allows one application instance to process multiple partitions concurrently.
+
+4. max.poll.records
+max.poll.records=500
+Consumer receives up to 500 records in one poll.
+Improves throughput.
+
+5. fetch.min.bytes
+fetch.min.bytes=10240
+Broker waits until enough data is available.
+Reduces network overhead.
+
+6. auto-offset-reset
+earliest
+Useful when a new consumer group starts and there are no committed offsets yet.
+
+7. session.timeout.ms
+Controls how quickly Kafka detects a failed consumer.
+
+8. heartbeat.interval.ms
+Consumer periodically sends heartbeats.
+If heartbeats stop:
+Kafka triggers rebalance.
+
+Broker Configuration (Very Important)
+People often forget this.
+replication.factor=3
+
+min.insync.replicas=2
+Why?
+Suppose
+3 brokers
+
+Broker A
+
+Broker B
+
+Broker C
+Producer
+acks=all
+Kafka requires at least
+min.insync.replicas=2
+before acknowledging.
+This protects against message loss if one broker fails.
+
+Security
+Production systems usually also enable:
+security.protocol=SASL_SSL
+
+ssl.truststore.location=...
+
+ssl.keystore.location=...
+
+sasl.mechanism=SCRAM-SHA-512
+Never send sensitive data over plaintext.
+
+Monitoring
+Monitor these metrics:
+Consumer Lag
+Broker CPU and memory
+Disk usage
+Request latency
+Under-replicated partitions
+Failed requests
+Throughput
+Retry count
+Dead Letter Queue (DLQ) volume
+
+Configuration Summary
+Producer
+Recommended
+acks
+all
+enable.idempotence
+true
+retries
+Integer.MAX_VALUE
+compression.type
+snappy
+linger.ms
+5–20 ms
+batch.size
+32 KB (adjust based on workload)
+max.in.flight.requests.per.connection
+5 (safe with idempotence)
+
+
+Consumer
+Recommended
+enable.auto.commit
+false
+ack-mode
+MANUAL
+concurrency
+Match or stay below the number of partitions
+auto.offset.reset
+earliest (for new consumer groups, if replay is desired)
+max.poll.records
+Tune based on processing time (e.g., 100–500)
+heartbeat.interval.ms
+3 seconds
+session.timeout.ms
+10 seconds
+
+
+Interview Answer (1 Minute)
+"In production, I focus on reliability first. On the producer side, I configure acks=all, enable.idempotence=true, retries, Snappy compression, and tune batching with batch.size and linger.ms for higher throughput. On the consumer side, I disable auto-commit and use manual acknowledgment so offsets are committed only after successful business processing. I scale consumption by increasing partitions and consumer concurrency, and I monitor consumer lag closely. At the broker level, I use a replication factor of at least three with min.insync.replicas=2 so that data remains durable even if a broker fails. This combination provides a good balance of reliability, scalability, and performance for production workloads."
+
+
+
+
